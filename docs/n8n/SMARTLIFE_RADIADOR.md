@@ -2,6 +2,23 @@
 
 Workflow en n8n Cloud: [HPaa9jGQmpDex41t](https://pmedia.app.n8n.cloud/workflow/HPaa9jGQmpDex41t)
 
+## Dispositivos (Buhardilla)
+
+| Rol | Nombre Smart Life | device_id |
+|-----|-------------------|-----------|
+| Sensor | Temp Buhardilla | `bf308f2ce979bf28efhzfv` |
+| Actuador (IR AC) | Aire Buhardilla Brokton | `bf4e5839a6d996b75fpia8` |
+| Hub IR | Smart IR | `bfd7e85ebbdfc85211ejhf` |
+
+Actuador: **calor 22 °C**, ventilador **auto**, **un comando Tuya por ejecución** (misma lógica que Mateo). Horario sin cambios: **18:00–08:00** (lun–vie), **18:00–10:00** (sáb–dom).
+
+Aplicar cambios en n8n desde el VPS:
+
+```bash
+set -a && . /opt/apps/nextconvers-qualification-gate/config/deployment.local.env && set +a
+python3 scripts/n8n_apply_buhardilla_ac_workflow.py
+```
+
 ## Acceso API (Cloud Agent y VPS)
 
 | Origen | Variable | Uso |
