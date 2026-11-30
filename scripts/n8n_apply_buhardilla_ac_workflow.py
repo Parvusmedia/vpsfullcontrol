@@ -24,7 +24,6 @@ CONFIG_JS = """return [{json:{
   target_mode:"heat",
   target_fan:"auto",
   auto_off_minutes:45,
-  auto_off_above_c:22,
   max_age_minutes:30,
   dry_run:false,
   manual_commands:true,

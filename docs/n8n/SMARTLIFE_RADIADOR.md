@@ -10,7 +10,7 @@ Workflow en n8n Cloud: [HPaa9jGQmpDex41t](https://pmedia.app.n8n.cloud/workflow/
 | Actuador (IR AC) | Aire Buhardilla Brokton | `bf4e5839a6d996b75fpia8` |
 | Hub IR | Smart IR | `bfd7e85ebbdfc85211ejhf` |
 
-Actuador: **calor 22 °C**, ventilador **auto**, **un comando Tuya por ejecución** (misma lógica que Mateo). **Auto-apagado:** **45 min** tras encender/ajustar calor; si el sensor sigue **&lt; 22 °C** se prorrogan otros 45 min; si **≥ 22 °C** se envía `power: 0`. Horario: **18:00–08:00** (lun–vie), **18:00–10:00** (sáb–dom).
+Actuador: **calor 22 °C**, ventilador **auto**, **un comando Tuya por ejecución**. **Auto-apagado:** **45 min** tras encender/ajustar calor → siempre `power: 0` (sin prorrogar). Horario: **18:00–08:00** (lun–vie), **18:00–10:00** (sáb–dom).
 
 Aplicar cambios en n8n desde el VPS:
 

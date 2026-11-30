@@ -26,11 +26,6 @@ function inWindow(m, dayOverride) {
   return m >= 1080 || m < (weekend ? 600 : 480);
 }
 
-function autoOffAction(t, minC, offAboveC) {
-  if (t >= offAboveC) return "off";
-  return "extend";
-}
-
 const modeKey = { "0": "cold", "1": "heat", "2": "auto", "3": "wind_dry", "4": "dehumidification" };
 const modeVal = { cold: "0", heat: "1", auto: "2", wind_dry: "3", dehumidification: "4" };
 const fanKey = { "0": "auto", "1": "low", "2": "mid", "3": "high" };
@@ -106,11 +101,7 @@ if (planOne(c.min_c - 0.1, off, 480, "Mon").length !== 0) throw new Error("After
 if (planOne(c.min_c - 0.1, off, 1079, "Mon").length !== 0) throw new Error("Before 18:00 weekday expect no heat");
 if (planOne(c.min_c - 0.1, off, 1080, "Sat").length !== 1) throw new Error("Weekend 18:00 self-test failed");
 if (planOne(c.min_c - 0.1, off, 600, "Sun").length !== 0) throw new Error("Weekend 10:00 expect no heat");
-const offAbove = c.auto_off_above_c ?? c.min_c;
-if (autoOffAction(22, c.min_c, offAbove) !== "off") throw new Error("Auto-off at 22C must off");
-if (autoOffAction(21.5, c.min_c, offAbove) !== "extend") throw new Error("Auto-off below 22 extend");
-
-summary.logic_tests = 12;
+summary.logic_tests = 10;
 
 if (c.force_ac_test) {
   if (["production", "trigger"].includes($execution.mode)) throw new Error("force_ac_test solo en ejecución manual");
@@ -132,7 +123,7 @@ summary.timezone = "Europe/Madrid";
 summary.window = "18:00-08:00 (lun-vie), 18:00-10:00 (sab-dom)";
 summary.in_window = inWindow(localMinutes);
 summary.threshold_c = c.min_c;
-summary.auto_off_above_c = offAbove;
+summary.auto_off_minutes_config = c.auto_off_minutes || 45;
 const offAtPending = store.buhardilla_ac_auto_off_at;
 summary.auto_off_scheduled_at = offAtPending ? new Date(offAtPending).toISOString() : null;
 const autoOffDue = Boolean(offAtPending && now >= offAtPending);
@@ -186,23 +177,13 @@ const permitted = !c.dry_run && (!manual || c.manual_commands);
 
 if (autoOffDue) {
   summary.auto_off_due = true;
-  if (ac.switch_on) {
-    const action = autoOffAction(t, c.min_c, offAbove);
-    summary.auto_off_action = action;
-    if (action === "off") {
-      summary.commands = [{ code: "power", value: 0 }];
-      summary.status = "auto_off";
-      summary.reason = "auto_off_timer";
-      return buildSend(summary, summary.commands, permitted, { reading_ms: ts });
-    }
-    const nextAt = now + autoOffMs;
-    store.buhardilla_ac_auto_off_at = nextAt;
-    summary.status = "no_change";
-    summary.reason = t < c.min_c ? "auto_off_extended_below_min" : "auto_off_extended_below_off_above";
-    summary.auto_off_extended_to = new Date(nextAt).toISOString();
-    return [{ json: { summary, should_send: false, reading_ms: ts, started_ms: now } }];
-  }
   store.buhardilla_ac_auto_off_at = null;
+  if (ac.switch_on) {
+    summary.commands = [{ code: "power", value: 0 }];
+    summary.status = "auto_off";
+    summary.reason = "auto_off_timer";
+    return buildSend(summary, summary.commands, permitted, { reading_ms: ts });
+  }
   summary.status = "no_change";
   summary.reason = "auto_off_timer_already_off";
   return [{ json: { summary, should_send: false, reading_ms: ts, started_ms: now } }];
