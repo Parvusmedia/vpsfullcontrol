@@ -3,6 +3,8 @@
 const c = $("Configuracion").first().json;
 const get = (n) => $(n).first().json;
 const now = Date.now();
+const store = $getWorkflowStaticData("global");
+const autoOffMs = (c.auto_off_minutes || 45) * 60 * 1000;
 const summary = {
   checked_at: new Date(now).toISOString(),
   room: c.room || "Buhardilla",
@@ -22,6 +24,11 @@ function inWindow(m, dayOverride) {
     new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Madrid", weekday: "short" }).format(new Date());
   const weekend = day === "Sat" || day === "Sun";
   return m >= 1080 || m < (weekend ? 600 : 480);
+}
+
+function autoOffAction(t, minC, offAboveC) {
+  if (t >= offAboveC) return "off";
+  return "extend";
 }
 
 const modeKey = { "0": "cold", "1": "heat", "2": "auto", "3": "wind_dry", "4": "dehumidification" };
@@ -53,7 +60,19 @@ function planOne(t, raw, m, dayOverride) {
   return [{ code: "power", value: 1 }];
 }
 
+function isHeatOnCommand(cmd) {
+  return cmd.code === "temp" || (cmd.code === "power" && cmd.value === 1);
+}
+
 function buildSend(summary, commands, should_send, extra) {
+  if (should_send && commands.length && isHeatOnCommand(commands[0])) {
+    store.buhardilla_ac_auto_off_at = now + autoOffMs;
+    summary.auto_off_at = new Date(store.buhardilla_ac_auto_off_at).toISOString();
+    summary.auto_off_minutes = c.auto_off_minutes || 45;
+  }
+  if (commands.length && commands[0].code === "power" && commands[0].value === 0) {
+    store.buhardilla_ac_auto_off_at = null;
+  }
   return [
     {
       json: {
@@ -87,8 +106,11 @@ if (planOne(c.min_c - 0.1, off, 480, "Mon").length !== 0) throw new Error("After
 if (planOne(c.min_c - 0.1, off, 1079, "Mon").length !== 0) throw new Error("Before 18:00 weekday expect no heat");
 if (planOne(c.min_c - 0.1, off, 1080, "Sat").length !== 1) throw new Error("Weekend 18:00 self-test failed");
 if (planOne(c.min_c - 0.1, off, 600, "Sun").length !== 0) throw new Error("Weekend 10:00 expect no heat");
+const offAbove = c.auto_off_above_c ?? c.min_c;
+if (autoOffAction(22, c.min_c, offAbove) !== "off") throw new Error("Auto-off at 22C must off");
+if (autoOffAction(21.5, c.min_c, offAbove) !== "extend") throw new Error("Auto-off below 22 extend");
 
-summary.logic_tests = 10;
+summary.logic_tests = 12;
 
 if (c.force_ac_test) {
   if (["production", "trigger"].includes($execution.mode)) throw new Error("force_ac_test solo en ejecución manual");
@@ -110,6 +132,10 @@ summary.timezone = "Europe/Madrid";
 summary.window = "18:00-08:00 (lun-vie), 18:00-10:00 (sab-dom)";
 summary.in_window = inWindow(localMinutes);
 summary.threshold_c = c.min_c;
+summary.auto_off_above_c = offAbove;
+const offAtPending = store.buhardilla_ac_auto_off_at;
+summary.auto_off_scheduled_at = offAtPending ? new Date(offAtPending).toISOString() : null;
+const autoOffDue = Boolean(offAtPending && now >= offAtPending);
 
 const apiNames = ["Conexion sensor", "Temperatura sensor", "Conexion radiador", "Estado radiador"];
 for (const n of apiNames) {
@@ -155,6 +181,33 @@ if (typeof rawState.switch_power !== "boolean" || typeof rawState.temperature !=
 }
 
 const ac = acNorm(rawState);
+const manual = !["production", "trigger"].includes($execution.mode);
+const permitted = !c.dry_run && (!manual || c.manual_commands);
+
+if (autoOffDue) {
+  summary.auto_off_due = true;
+  if (ac.switch_on) {
+    const action = autoOffAction(t, c.min_c, offAbove);
+    summary.auto_off_action = action;
+    if (action === "off") {
+      summary.commands = [{ code: "power", value: 0 }];
+      summary.status = "auto_off";
+      summary.reason = "auto_off_timer";
+      return buildSend(summary, summary.commands, permitted, { reading_ms: ts });
+    }
+    const nextAt = now + autoOffMs;
+    store.buhardilla_ac_auto_off_at = nextAt;
+    summary.status = "no_change";
+    summary.reason = t < c.min_c ? "auto_off_extended_below_min" : "auto_off_extended_below_off_above";
+    summary.auto_off_extended_to = new Date(nextAt).toISOString();
+    return [{ json: { summary, should_send: false, reading_ms: ts, started_ms: now } }];
+  }
+  store.buhardilla_ac_auto_off_at = null;
+  summary.status = "no_change";
+  summary.reason = "auto_off_timer_already_off";
+  return [{ json: { summary, should_send: false, reading_ms: ts, started_ms: now } }];
+}
+
 summary.commands = planOne(t, rawState, localMinutes);
 summary.status = summary.commands.length ? "commands_required" : "no_change";
 summary.reason = !summary.in_window
@@ -167,8 +220,6 @@ summary.reason = !summary.in_window
         ? "below_" + c.min_c
         : "temperature_not_below_threshold";
 
-const manual = !["production", "trigger"].includes($execution.mode);
-const permitted = !c.dry_run && (!manual || c.manual_commands);
 if (summary.commands.length && !permitted) summary.status = "dry_run";
 
 const should_send = permitted && summary.commands.length > 0;
