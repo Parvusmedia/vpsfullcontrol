@@ -9,6 +9,17 @@ Workflow: **N8-SmartLife Calefa Mateo** (`DYJV0r0Z86pQIHH8`).
 
 Aplicar de nuevo desde el VPS: `python3 scripts/n8n_mateo_set_hourly_cron.py`.
 
+## Escena Tap-to-run *Calefa HabMatute 30min*
+
+Cuando **Temp Mateo &lt; 21 °C** (o **fallback habitación principal** válido) y está en ventana:
+
+1. Si hay `tap_to_run_scene_id` → `POST /v1.0/homes/169957682/scenes/{id}/trigger` (requiere API **Scene** suscrita en Tuya IoT).
+2. Si no hay ID (estado actual) → **emulación**: un comando `temp` **22 °C**, temporizador **30 min**, luego `switch` OFF (equivalente a la escena de la app).
+
+Durante el ciclo de 30 min no re-dispara. Parche: `python3 scripts/n8n_mateo_patch_scene_cycle.py`.
+
+Para usar la escena real: en [Tuya IoT Platform](https://iot.tuya.com) suscribir **Scene / Scene Linkage**, copiar el ID de la escena en `tap_to_run_scene_id` (nodo Configuracion) y volver a aplicar el parche o editar en n8n.
+
 ## Notificación message center (app Smart Life)
 
 Tras encender y verificar el AC, el flujo puede enviar un **push al centro de mensajes** de Smart Life.
