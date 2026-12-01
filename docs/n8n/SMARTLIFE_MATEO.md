@@ -2,6 +2,13 @@
 
 Workflow: **N8-SmartLife Calefa Mateo** (`DYJV0r0Z86pQIHH8`).
 
+## Cron (revisión automática)
+
+- **Lun–vie:** minuto **0** de cada hora entre **18:00–23:59** y **00:00–07:59** (`0 18-23,0-7 * * 1-5`).
+- **Sáb–dom:** igual en **18:00–23:59** y **00:00–10:59** (`0 18-23,0-10 * * 0,6`).
+
+Aplicar de nuevo desde el VPS: `python3 scripts/n8n_mateo_set_hourly_cron.py`.
+
 ## Notificación message center (app Smart Life)
 
 Tras encender y verificar el AC, el flujo puede enviar un **push al centro de mensajes** de Smart Life.
