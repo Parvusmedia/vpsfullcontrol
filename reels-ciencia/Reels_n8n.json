@@ -39,7 +39,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const hoja = '1xHTN5t1WLXPHXV-OoHb7yQFFr2zhrTIJpbUI8TEnaVc';\nconst servidor = ''; // HTTPS del subdominio, sin barra final. Bloqueado: no hay subdominio asignado.\nconst lote = 1; // Máximo de nuevas creaciones por ejecución, entre 1 y 20\nreturn [{json:{base:'https://sheets.googleapis.com/v4/spreadsheets/'+hoja+'/values/',servidor,lote}}];"
+        "jsCode": "const hoja = '1xHTN5t1WLXPHXV-OoHb7yQFFr2zhrTIJpbUI8TEnaVc';\nconst servidor = 'https://reels.pmediaplus.com';\nconst lote = 1; // Máximo de nuevas creaciones por ejecución, entre 1 y 20\nreturn [{json:{base:'https://sheets.googleapis.com/v4/spreadsheets/'+hoja+'/values/',servidor,lote}}];"
       },
       "position": [
         260,
@@ -78,6 +78,15 @@
           "timeout": 60000
         },
         "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-OpenAI-Key",
+              "value": "={{ $vars.gpt_api_youtube }}"
+            }
+          ]
+        },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ {rows:$json.values, limit:$('Config').first().json.lote} }}"
@@ -115,7 +124,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "parameters": {
-        "content": "## Reels científicos · ES\nConfigura la hoja y el servidor en Config. Conecta Sheets en ambos extremos y Header Auth en Sincronizar reels. OpenAI se configura en el VPS. Cada ejecución encola trabajos y refresca Resultados. Consulta INICIO.md.",
+        "content": "## Reels científicos · ES\nHoja y servidor ya están en Config. Conecta Sheets en ambos extremos y Header Auth (X-Reels-Key) en Sincronizar reels. La clave OpenAI viaja solo en la cabecera X-OpenAI-Key como expresión de variable; no se escribe en la hoja. Cada ejecución encola trabajos y refresca Resultados. Consulta INICIO.md.",
         "width": 700,
         "height": 155
       },
@@ -185,6 +194,10 @@
   "active": false,
   "settings": {
     "timezone": "Europe/Madrid",
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
   }
 }

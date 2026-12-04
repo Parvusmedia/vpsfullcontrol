@@ -1,5 +1,6 @@
 .env
 data/
+openai.key
 *.mp4
 *.db
 *.sqlite

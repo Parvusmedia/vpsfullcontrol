@@ -12,9 +12,29 @@ root=Path('data').resolve()
 root.mkdir(exist_ok=True)
 token=os.environ['SYNC_TOKEN']
 base=os.environ['PUBLIC_URL'].rstrip('/')
-key=os.environ['OPENAI_API_KEY']
-if len(token)<32 or not key or not base.startswith('https://'):
+if len(token)<32 or not base.startswith('https://'):
     raise RuntimeError('Revisa .env')
+
+def openai_key():
+    current=os.environ.get('OPENAI_API_KEY','').strip()
+    if current:
+        return current
+    path=root/'openai.key'
+    if path.exists():
+        current=path.read_text().strip()
+        if current:
+            os.environ['OPENAI_API_KEY']=current
+            return current
+    raise ValueError('Falta OPENAI_API_KEY')
+
+def remember_openai_key(value):
+    value=(value or '').strip()
+    if len(value)<20:
+        return
+    path=root/'openai.key'
+    path.write_text(value)
+    path.chmod(0o600)
+    os.environ['OPENAI_API_KEY']=value
 scenes={'orbita':('astro',1,30,'alloy'),'caida':('fisica',1,100,'coral'),'fraccion':('mates',2,16,'echo')}
 header='id cuenta escena valor enfoque accion codigo fecha'.split()
 
@@ -69,6 +89,7 @@ def sync_row(db,row,budget):
 @app.post('/sync')
 def sync():
     if not secrets.compare_digest(request.headers.get('X-Reels-Key','').encode(),token.encode()):abort(403)
+    remember_openai_key(request.headers.get('X-OpenAI-Key',''))
     payload=request.get_json()
     rows=payload.get('rows',[])
     if not rows or rows[0]!=header:abort(400,'Cabecera incorrecta en Cola')
@@ -101,8 +122,8 @@ def clip(name):
 def produce(j):
     uid,name,scene,value,focus=j['inputs']
     n=int(value)
-    title,lines=script(scene,n,focus,key)
-    clips=[speak(line,scenes[scene][3],key) for line in lines]
+    title,lines=script(scene,n,focus,openai_key())
+    clips=[speak(line,scenes[scene][3],openai_key()) for line in lines]
     file=secrets.token_hex(24)+'.mp4'
     render(scene,n,title,lines,clips,root/file)
     j.update(state='REVISAR',url=base+'/clips/'+file,code='ok-'+secrets.token_hex(6),target=account(name),
@@ -147,7 +168,11 @@ def worker():
             if creating:produce(j)
             else:publish(j)
         except Exception as e:
-            detail=str(e)[:150] if type(e)==ValueError else type(e).__name__
+            if type(e)==ValueError:
+                detail=re.sub(r'sk-[A-Za-z0-9_-]{6,}','[clave]',str(e))
+                detail=re.sub(r'Bearer\s+\S+','Bearer [clave]',detail)[:150]
+            else:
+                detail=type(e).__name__
             j.update(state='ERROR' if creating else 'COMPROBAR_IG',error=detail+' '+j.get('container',''))
         with database() as db:save(db,j)
 

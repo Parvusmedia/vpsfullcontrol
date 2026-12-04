@@ -1,6 +1,6 @@
 OPENAI_API_KEY=
 SYNC_TOKEN=
-PUBLIC_URL=https://reels.tudominio.com
+PUBLIC_URL=https://reels.pmediaplus.com
 # Documentación (dic 2026): gpt-6-luna en POST /v1/responses; gpt-realtime-2.1-mini en wss://api.openai.com/v1/realtime.
 # El servicio pide reasoning.effort=none para que el guion JSON no se consuma en razonamiento.
 TEXT_MODEL=gpt-6-luna
