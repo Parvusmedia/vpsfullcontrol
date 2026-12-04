@@ -1,4 +1,4 @@
-import os, json, secrets, sqlite3, threading, time, re
+import os, json, secrets, sqlite3, threading, time, re, subprocess
 from pathlib import Path
 from contextlib import contextmanager
 from datetime import datetime
@@ -119,13 +119,26 @@ def clip(name):
     if not re.fullmatch('[a-f0-9]{48}[.]mp4',name):abort(404)
     return send_from_directory(root,name)
 
+def seconds(path):
+    out=subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',str(path)],text=True)
+    return float(out.strip())
+
 def produce(j):
     uid,name,scene,value,focus=j['inputs']
     n=int(value)
-    title,lines=script(scene,n,focus,openai_key())
-    clips=[speak(line,scenes[scene][3],openai_key()) for line in lines]
-    file=secrets.token_hex(24)+'.mp4'
-    render(scene,n,title,lines,clips,root/file)
+    key=openai_key()
+    title,lines=script(scene,n,focus,key)
+    for attempt in range(2):
+        clips=[speak(line,scenes[scene][3],key) for line in lines]
+        file=secrets.token_hex(24)+'.mp4'
+        path=root/file
+        render(scene,n,title,lines,clips,path)
+        long_enough=scene!='orbita' or seconds(path)>=90
+        if long_enough: break
+        path.unlink(missing_ok=True)
+        title,lines=script(scene,n,focus,key,fallback=True)
+    else:
+        raise ValueError('El vídeo de la órbita quedó por debajo de noventa segundos')
     j.update(state='REVISAR',url=base+'/clips/'+file,code='ok-'+secrets.token_hex(6),target=account(name),
              caption=title+'\n\n'+' '.join(lines)+'\n\nVoz generada con IA.')
 

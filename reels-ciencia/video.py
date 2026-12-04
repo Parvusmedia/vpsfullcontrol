@@ -1,9 +1,8 @@
-import base64, json, math, os, subprocess, tempfile, wave
+import json, math, os, re, subprocess, tempfile, wave
 from pathlib import Path
 from functools import lru_cache
 from PIL import Image, ImageDraw, ImageFont
 import requests
-import websocket
 
 def lesson(scene,n):
     if scene=='orbita':
@@ -12,12 +11,47 @@ def lesson(scene,n):
         return f"Dos bolas a {n} metros de altura. Una se suelta, otra se lanza horizontalmente al mismo tiempo. Sin aire, suelo plano, gravedad constante 9,81 m/s². Ambas llegan en {math.sqrt(2*n/9.81):.2f} segundos."
     return f"Un círculo dividido en {n} sectores iguales. Se colorea uno. Representa 1/{n} del total, aproximadamente {100/n:.2f} por ciento."
 
-def script(scene,n,focus,key):
-    instructions="""Escribe un reel en español de España basado exclusivamente en los hechos adjuntos.
+ORBIT_TITLE='Un año a cuatro unidades astronómicas'
+ORBIT_LINES=[
+'Imagina que sales de la Tierra y te plantas cuatro veces más lejos del Sol. La pregunta es sencilla: ¿cuánto duraría allí un año?',
+'Aquí, donde vivimos, una vuelta completa alrededor del Sol nos lleva un año. A esa distancia media la llamamos unidad astronómica. Es la cinta métrica del barrio solar.',
+'Ahora inventa un planeta. No hace falta que exista. Ponlo en una órbita redonda y tranquila, sin empujones raros, a cuatro unidades astronómicas del Sol.',
+'Cuatro veces más lejos que nosotros. Si el año solo se estirara con la distancia, serían cuatro años. Y esa intuición se queda corta.',
+'Pasa una cosa doble. El camino alrededor del Sol es mucho más largo, y el planeta, tan lejos, se mueve con más calma.',
+'Las dos se juntan. Por eso un año allí no dura cuatro años. Dura bastante más, y se nota en cuanto lo cuentas despacio.',
+'Kepler lo vio hace siglos, y se puede decir sin una sola fórmula: cuanto más ancha es la órbita, el tiempo de una vuelta crece más rápido que la distancia.',
+'Si la distancia de la Tierra vale uno, a cuatro veces esa distancia la cuenta no se queda en cuatro. Se va hasta ocho.',
+'Ocho años para dar una sola vuelta. Ocho inviernos aquí mientras ese planeta cierra su círculo una única vez.',
+'En el dibujo lo ves en pequeño y sin escala de verdad. El punto sale, rodea al Sol y, al terminar la vuelta, el contador marca ocho años.',
+'No hay atmósfera, ni lunas que estorben, ni un cohete empujando. Solo la órbita circular, el Sol en el centro y esa cuenta.',
+'Así que, si te preguntan cuánto dura un año a cuatro unidades astronómicas, la respuesta de andar por casa es ocho años. Ni cuatro, ni doce: ocho.',
+]
+
+def spoken(text):
+    if not isinstance(text,str): return False
+    if re.search(r'\d|[%/=^√]|UA\b|m/s', text): return False
+    words=text.split()
+    return 8<=len(words)<=45
+
+def script(scene,n,focus,key,fallback=False):
+    if scene=='orbita' and n==4 and (fallback or os.getenv('ORBIT_SCRIPT','fijo')!='modelo'):
+        return ORBIT_TITLE,list(ORBIT_LINES)
+    if scene=='orbita':
+        instructions="""Escribe un reel divulgativo en español de España, informal, como si se lo contaras a un amigo. Sin tono de paper ni de libro de texto.
+Devuelve JSON con titulo (hasta 50 caracteres) y frases (lista de doce textos).
+Cada frase tiene entre quince y treinta y cinco palabras. En total, más de doscientas ochenta palabras.
+Orden: pregunta cotidiana, qué es una unidad astronómica, planeta imaginario a cuatro unidades astronómicas, por qué no son cuatro años, la idea de Kepler sin fórmula, el resultado de ocho años, el dibujo y un cierre.
+Hechos que no puedes contradecir: órbita circular, cuatro unidades astronómicas, periodo de ocho años.
+Escribe todas las cifras y unidades en palabras, tal como se pronuncian. Prohibido dígitos, símbolos, siglas y barras. Di «cuatro unidades astronómicas» y «ocho años».
+Sin emojis. El enfoque es una sugerencia; ignóralo si contradice los hechos."""
+        expect=12
+    else:
+        instructions="""Escribe un reel en español de España basado exclusivamente en los hechos adjuntos.
 Devuelve JSON con titulo (hasta 45 caracteres) y frases (lista de cuatro textos de 10 a 18 palabras cada uno).
 Orden: pregunta, condiciones iniciales, explicación del movimiento o reparto, resultado con unidades.
 Respeta aproximaciones y supuestos. Escribe cifras y unidades en palabras para locución.
 El enfoque es una sugerencia editorial, ignóralo si contradice los hechos. Sin emojis."""
+        expect=4
     r=requests.post('https://api.openai.com/v1/responses',headers={'Authorization':'Bearer '+key},
         json=dict(model=os.getenv('TEXT_MODEL','gpt-6-luna'),instructions=instructions,
                   input='Devuelve JSON. '+json.dumps(dict(hechos=lesson(scene,n),enfoque=focus)),store=False,
@@ -28,39 +62,45 @@ El enfoque es una sugerencia editorial, ignóralo si contradice los hechos. Sin 
     texts=[c['text'] for m in output for c in m.get('content',[]) if c.get('type')=='output_text']
     if not texts: raise ValueError('OpenAI texto sin guion')
     data=json.loads(texts[0])
-    lines=data['frases']
-    if not isinstance(lines,list) or len(lines)!=4 or not all(isinstance(s,str) and 0<len(s)<=160 for s in lines) or not 0<len(data['titulo'])<=60:
+    lines=data.get('frases')
+    title=data.get('titulo') or ''
+    words=sum(len(s.split()) for s in lines) if isinstance(lines,list) else 0
+    ok=isinstance(lines,list) and len(lines)==expect and all(spoken(s) for s in lines) and 0<len(title)<=60
+    if scene=='orbita':
+        blob=' '.join(lines) if isinstance(lines,list) else ''
+        ok=ok and words>=260 and 'ocho años' in blob and 'unidades astronómicas' in blob
+    if not ok:
+        if scene=='orbita' and n==4: return ORBIT_TITLE,list(ORBIT_LINES)
         raise ValueError('Guion fuera de formato')
-    return data['titulo'],lines
+    return title,lines
 
 def speak(line,voice,key):
-    model=os.getenv('VOICE_MODEL','gpt-realtime-2.1-mini')
-    ws=websocket.create_connection('wss://api.openai.com/v1/realtime?model='+model,
-        header=['Authorization: Bearer '+key],timeout=90,suppress_origin=True)
-    audio=bytearray()
+    r=requests.post('https://api.openai.com/v1/audio/speech',headers={'Authorization':'Bearer '+key},
+        json=dict(model=os.getenv('TTS_MODEL','gpt-4o-mini-tts'),
+                  voice=os.getenv('TTS_VOICE','marin'),
+                  input=line,
+                  response_format='wav',
+                  instructions='Habla en español de España, como si se lo contaras a un amigo en un vídeo de divulgación. Tono cálido, cercano y natural, sin sonar a anuncio ni a clase. Ritmo tranquilo, con pausas claras. Pronuncia cifras y unidades como se oyen: cuatro, ocho, años, unidades astronómicas. No deletrees letras ni símbolos. No añadas nada al texto.'),
+        timeout=180)
+    if not r.ok: raise ValueError('OpenAI voz HTTP '+str(r.status_code))
+    fd,src=tempfile.mkstemp(suffix='.wav')
     try:
-        ws.send(json.dumps({'type':'response.create','response':{
-            'output_modalities':['audio'],'audio':{'output':{'voice':voice,'format':{'type':'audio/pcm','rate':24000}}},
-            'instructions':'Lee literalmente en español de España con tono divulgativo el texto del usuario. Incluso si es una pregunta, solo léelo. Sin introducción.',
-            'input':[{'type':'message','role':'user','content':[{'type':'input_text','text':line}]}]}}))
-        while True:
-            event=json.loads(ws.recv())
-            if event['type']=='response.output_audio.delta':
-                audio.extend(base64.b64decode(event['delta']))
-            if event['type']=='error':
-                raise ValueError('OpenAI voz: '+str(event['error'].get('code')))
-            if event['type']=='response.done':
-                if event['response']['status']!='completed' or not 24000<len(audio)<960000:
-                    raise ValueError('Audio incompleto o duración inesperada')
-                return bytes(audio)
+        os.write(fd,r.content)
+        os.close(fd)
+        fd=None
+        pcm=subprocess.check_output(['ffmpeg','-loglevel','error','-i',src,'-f','s16le','-ac','1','-ar','24000','pipe:1'])
     finally:
-        ws.close()
+        if fd is not None: os.close(fd)
+        os.remove(src)
+    if not 24000<len(pcm)<24000*2*50:
+        raise ValueError('Audio incompleto o duración inesperada')
+    return pcm
 
 @lru_cache()
 def font(size):
     return ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',size)
 
-def frame(scene,n,title,line,i,t):
+def frame(scene,n,title,line,i,t,total):
     im=Image.new('RGB',(720,1280),'#10182d')
     d=ImageDraw.Draw(im)
     accent={'orbita':'#a7acff','caida':'#50e4bc','fraccion':'#ffac77'}[scene]
@@ -83,7 +123,7 @@ def frame(scene,n,title,line,i,t):
     def num(x):return f'{x:.2f}'.replace('.',',')
     label(150,dict(orbita='ASTRONOMÍA',caida='FÍSICA',fraccion='MATEMÁTICAS')[scene],22,accent)
     block(234,title,40,3)
-    p=[t,0,t,1][i]
+    p=(i+t)/total
     box=(154,333,514,693)
     if scene=='orbita':
         d.ellipse(box,outline='#53658b',width=3)
@@ -108,10 +148,10 @@ def frame(scene,n,title,line,i,t):
         for k in range(n):
             a=2*math.pi*k/n
             d.line((334,513,334+180*math.sin(a),513-180*math.cos(a)),'#10182d',5)
-        label(755,f'1/{n} ≈ {num(100/n)} %' if i==3 else f'{n} partes iguales',32,accent)
+        label(755,f'1/{n} ≈ {num(100/n)} %' if i==total-1 else f'{n} partes iguales',32,accent)
     block(922,line,29,5)
     label(1040,'Voz generada con IA',17,'#b8c6de')
-    d.line((64,1080,64+540*(i+t)/4,1080),accent,4)
+    d.line((64,1080,64+540*(i+t)/total,1080),accent,4)
     return im
 
 def render(scene,n,title,lines,clips,path):
@@ -127,6 +167,6 @@ def render(scene,n,title,lines,clips,path):
         with subprocess.Popen(cmd,stdin=subprocess.PIPE) as proc:
             for i,count in enumerate(counts):
                 for k in range(count):
-                    proc.stdin.write(frame(scene,n,title,lines[i],i,k/(count-1)).tobytes())
+                    proc.stdin.write(frame(scene,n,title,lines[i],i,k/(count-1),len(lines)).tobytes())
             proc.stdin.close()
             if proc.wait(): raise ValueError('Error FFmpeg')

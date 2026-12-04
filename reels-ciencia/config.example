@@ -1,10 +1,12 @@
 OPENAI_API_KEY=
 SYNC_TOKEN=
 PUBLIC_URL=https://reels.pmediaplus.com
-# Documentación (dic 2026): gpt-6-luna en POST /v1/responses; gpt-realtime-2.1-mini en wss://api.openai.com/v1/realtime.
-# El servicio pide reasoning.effort=none para que el guion JSON no se consuma en razonamiento.
+# Documentación (dic 2026): gpt-6-luna en POST /v1/responses.
+# La voz de los reels va por POST /v1/audio/speech con gpt-4o-mini-tts e instrucciones de estilo.
+# No hay ElevenLabs en este entorno. marin es la voz recomendada de ese modelo.
 TEXT_MODEL=gpt-6-luna
-VOICE_MODEL=gpt-realtime-2.1-mini
+TTS_MODEL=gpt-4o-mini-tts
+TTS_VOICE=marin
 PUBLISH=no
 GRAPH_VERSION=v24.0
 IG_ASTRO_ID=
