@@ -84,6 +84,10 @@
             {
               "name": "X-OpenAI-Key",
               "value": "={{ $vars.gpt_api_youtube }}"
+            },
+            {
+              "name": "X-Shotstack-Key",
+              "value": "={{ $vars.shotstack_production }}"
             }
           ]
         },

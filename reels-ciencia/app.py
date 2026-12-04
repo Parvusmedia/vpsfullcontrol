@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from datetime import datetime
 import requests
 from flask import Flask, request, send_from_directory, abort
-from video import script,speak,render,lesson
+from video import script,speak,render,lesson,piece,montage,BEATS
 
 app=Flask(__name__)
 app.config['MAX_CONTENT_LENGTH']=2000000
@@ -35,6 +35,25 @@ def remember_openai_key(value):
     path.write_text(value)
     path.chmod(0o600)
     os.environ['OPENAI_API_KEY']=value
+
+def shotstack_key():
+    current=os.environ.get('SHOTSTACK_API_KEY','').strip()
+    if current: return current
+    path=root/'shotstack.key'
+    if path.exists():
+        current=path.read_text().strip()
+        if current:
+            os.environ['SHOTSTACK_API_KEY']=current
+            return current
+    raise ValueError('Etapa montaje: falta la clave de Shotstack')
+
+def remember_shotstack_key(value):
+    value=(value or '').strip()
+    if len(value)<20: return
+    path=root/'shotstack.key'
+    path.write_text(value)
+    path.chmod(0o600)
+    os.environ['SHOTSTACK_API_KEY']=value
 scenes={'orbita':('astro',1,30,'alloy'),'caida':('fisica',1,100,'coral'),'fraccion':('mates',2,16,'echo')}
 header='id cuenta escena valor enfoque accion codigo fecha'.split()
 
@@ -90,6 +109,7 @@ def sync_row(db,row,budget):
 def sync():
     if not secrets.compare_digest(request.headers.get('X-Reels-Key','').encode(),token.encode()):abort(403)
     remember_openai_key(request.headers.get('X-OpenAI-Key',''))
+    remember_shotstack_key(request.headers.get('X-Shotstack-Key',''))
     payload=request.get_json()
     rows=payload.get('rows',[])
     if not rows or rows[0]!=header:abort(400,'Cabecera incorrecta en Cola')
@@ -107,7 +127,7 @@ def sync():
             uid,name,scene,value,_=j['inputs']
             values.append([uid,j['state'],name,j.get('target',''),j.get('url',''),j.get('caption',''),
                            lesson(scene,int(value)),j.get('code',''),j.get('media',''),
-                           errors.pop(uid,'') or j.get('error','')])
+                           errors.pop(uid,'') or j.get('error','') or j.get('note','')])
         for uid,msg in errors.items():values.append([uid,'DATOS','','','','','','','',msg])
         size=db.execute('SELECT size FROM sheet').fetchone()[0]
         db.execute('UPDATE sheet SET size=?',(max(size,len(values)),))
@@ -123,24 +143,86 @@ def seconds(path):
     out=subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',str(path)],text=True)
     return float(out.strip())
 
+def probe(path):
+    out=subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration:stream=codec_name,width,height','-of','json',str(path)],text=True)
+    data=json.loads(out)
+    streams=data.get('streams') or []
+    video=next(s for s in streams if s.get('width'))
+    audio=next(s['codec_name'] for s in streams if s.get('codec_name') in ('aac','mp3'))
+    loud=subprocess.run(['ffmpeg','-i',str(path),'-af','volumedetect','-f','null','-'],capture_output=True,text=True)
+    match=re.search(r'mean_volume:\s*(-?\d+(?:\.\d+)?) dB',loud.stderr)
+    return dict(duration=float(data['format']['duration']),width=int(video['width']),height=int(video['height']),
+                vcodec=video['codec_name'],acodec=audio,volume=float(match.group(1)) if match else -99)
+
+def checkpoint(j,stage,detail):
+    j.setdefault('stages',{})[stage]=detail
+    j['stage']=stage
+    with database() as db: save(db,j)
+
+def finish(j,name,file,title,lines):
+    j.update(state='REVISAR',url=base+'/clips/'+file,code='ok-'+secrets.token_hex(6),target=account(name),
+             caption=title+'\n\n'+' '.join(lines)+'\n\nVoz generada con IA.')
+
 def produce(j):
     uid,name,scene,value,focus=j['inputs']
     n=int(value)
     key=openai_key()
+    dynamic=scene=='orbita' and n==4
+    checkpoint(j,'guion','en curso')
     title,lines=script(scene,n,focus,key)
-    for attempt in range(2):
+    if dynamic:
+        blob=' '.join(lines)
+        if len(lines)!=len(BEATS) or 'ocho años' not in blob or 'unidades astronómicas' not in blob:
+            raise ValueError('Etapa guion: el relato no cierra en ocho años')
+    checkpoint(j,'guion','ok')
+    checkpoint(j,'voz','en curso')
+    clips=None
+    for attempt in range(2 if dynamic else 1):
         clips=[speak(line,scenes[scene][3],key) for line in lines]
-        file=secrets.token_hex(24)+'.mp4'
-        path=root/file
-        render(scene,n,title,lines,clips,path)
-        long_enough=scene!='orbita' or seconds(path)>=90
-        if long_enough: break
-        path.unlink(missing_ok=True)
+        heard=sum(len(c) for c in clips)/48000
+        if not dynamic or heard>=90: break
         title,lines=script(scene,n,focus,key,fallback=True)
     else:
-        raise ValueError('El vídeo de la órbita quedó por debajo de noventa segundos')
-    j.update(state='REVISAR',url=base+'/clips/'+file,code='ok-'+secrets.token_hex(6),target=account(name),
-             caption=title+'\n\n'+' '.join(lines)+'\n\nVoz generada con IA.')
+        raise ValueError('Etapa voz: menos de noventa segundos')
+    checkpoint(j,'voz','ok')
+    if not dynamic:
+        file=secrets.token_hex(24)+'.mp4'
+        render(scene,n,title,lines,clips,root/file)
+        finish(j,name,file,title,lines)
+        return
+    paths=[]
+    try:
+        checkpoint(j,'animaciones','en curso')
+        pieces=[]
+        for i,pcm in enumerate(clips):
+            file=secrets.token_hex(24)+'.mp4'
+            path=root/file
+            paths.append(path)
+            piece(BEATS[i],i,pcm,path)
+            if path.stat().st_size<20000: raise ValueError('Etapa animaciones: escena vacía')
+            pieces.append(dict(url=base+'/clips/'+file,length=seconds(path),line=lines[i]))
+        if len({item['url'] for item in pieces})!=len(BEATS):
+            raise ValueError('Etapa animaciones: faltan escenas')
+        checkpoint(j,'animaciones','ok')
+        checkpoint(j,'subtitulos','en curso')
+        if [item['line'] for item in pieces]!=lines:
+            raise ValueError('Etapa subtitulos: desalineadas')
+        checkpoint(j,'subtitulos','ok')
+        checkpoint(j,'montaje','en curso')
+        final=secrets.token_hex(24)+'.mp4'
+        montage(title,lines,pieces,root/final,shotstack_key())
+        checkpoint(j,'montaje','ok')
+        checkpoint(j,'comprobacion','en curso')
+        info=probe(root/final)
+        if info['duration']<90 or (info['width'],info['height'])!=(1080,1920) or info['vcodec']!='h264' or info['acodec']!='aac' or info['volume']<-45:
+            (root/final).unlink(missing_ok=True)
+            raise ValueError('Etapa comprobacion: formato, duración o voz')
+        checkpoint(j,'comprobacion','ok')
+        checkpoint(j,'publicacion','desactivada')
+        j['note']='Etapas ok: guion, voz, animaciones, subtítulos, montaje, comprobación. Publicación desactivada.'
+        finish(j,name,final,title,lines)
+    finally:
+        for path in paths: path.unlink(missing_ok=True)
 
 def publish(j):
     name=j['inputs'][1]
@@ -183,7 +265,10 @@ def worker():
         except Exception as e:
             if type(e)==ValueError:
                 detail=re.sub(r'sk-[A-Za-z0-9_-]{6,}','[clave]',str(e))
-                detail=re.sub(r'Bearer\s+\S+','Bearer [clave]',detail)[:150]
+                detail=re.sub(r'Bearer\s+\S+','Bearer [clave]',detail)
+                for secret in (os.getenv('OPENAI_API_KEY',''),os.getenv('SHOTSTACK_API_KEY','')):
+                    if secret: detail=detail.replace(secret,'[clave]')
+                detail=detail[:150]
             else:
                 detail=type(e).__name__
             j.update(state='ERROR' if creating else 'COMPROBAR_IG',error=detail+' '+j.get('container',''))

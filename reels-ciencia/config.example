@@ -7,6 +7,10 @@ PUBLIC_URL=https://reels.pmediaplus.com
 TEXT_MODEL=gpt-6-luna
 TTS_MODEL=gpt-4o-mini-tts
 TTS_VOICE=marin
+# Montaje automático en el servicio: POST /edit/v1/render. La clave vive en la
+# variable de n8n shotstack_production y llega como expresión, no como valor.
+SHOTSTACK_API_KEY=
+SHOTSTACK_HOST=https://api.shotstack.io/edit/v1
 PUBLISH=no
 GRAPH_VERSION=v24.0
 IG_ASTRO_ID=

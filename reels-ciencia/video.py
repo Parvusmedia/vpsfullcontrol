@@ -1,4 +1,4 @@
-import json, math, os, re, subprocess, tempfile, wave
+import json, math, os, re, subprocess, tempfile, time, wave
 from pathlib import Path
 from functools import lru_cache
 from PIL import Image, ImageDraw, ImageFont
@@ -170,3 +170,229 @@ def render(scene,n,title,lines,clips,path):
                     proc.stdin.write(frame(scene,n,title,lines[i],i,k/(count-1),len(lines)).tobytes())
             proc.stdin.close()
             if proc.wait(): raise ValueError('Error FFmpeg')
+
+BEATS=['pregunta','cinta','planeta','corta','doble','juntan','kepler','cuenta','inviernos','dibujo','limpio','respuesta']
+
+def draw_beat(beat,t,index):
+    im=Image.new('RGB',(720,1280),'#10182d')
+    d=ImageDraw.Draw(im)
+    d.rectangle((0,980,720,1280),fill='#0b1224')
+    accent,gold,muted,teal='#a7acff','#ffcf58','#53658b','#50e4bc'
+    def text(x,y,s,size,color='white'):
+        d.text((x,y),s,font=font(size),fill=color,anchor='mm')
+    def dot(x,y,r,c):
+        d.ellipse((x-r,y-r,x+r,y+r),fill=c)
+    def ring(x,y,r,c,w=3):
+        d.ellipse((x-r,y-r,x+r,y+r),outline=c,width=w)
+    def sun(x,y,r=34):
+        dot(x,y,r,gold)
+    if beat!='limpio' or t<0.2:
+        for k in range(12):
+            dot(141+k*40,214,8 if k==index else 5,accent if k<=index else '#2c3a58')
+    kickers=dict(pregunta='LA PREGUNTA',cinta='UNA VUELTA',planeta='EL PLANETA',corta='LA INTUICIÓN',
+                 doble='DOS EFECTOS',juntan='SE SUMAN',kepler='SIN FÓRMULA',cuenta='LA CUENTA',
+                 inviernos='OCHO INVIERNOS',dibujo='EL DIBUJO',respuesta='LA RESPUESTA')
+    if beat in kickers and not (beat=='limpio'):
+        text(360,268,kickers[beat],22,accent)
+    if beat=='pregunta':
+        sun(360,560,32)
+        ring(360,560,88,muted)
+        ang=4*math.pi*t
+        dot(360+88*math.cos(ang),560-88*math.sin(ang),14,accent)
+        ring(360,560,210,'#2c3a58',2)
+        text(360+150,560-150,'?',72,gold)
+        text(360,900,'¿y si te vas más lejos?',32)
+    elif beat=='cinta':
+        sun(150,560,30)
+        x=230+t*340
+        d.line((190,560,x,560),accent,6)
+        for k in range(8):
+            tick=190+k*48
+            if tick<x: d.line((tick,540,tick,580),'white',3)
+        dot(x,560,16,accent)
+        text(360,430,'una unidad astronómica',30)
+        text(x,640,'un año',24,gold)
+    elif beat=='planeta':
+        sun(360,540,28)
+        ring(360,540,70,'#2c3a58',2)
+        dot(360+70,540,10,muted)
+        radius=90+t*160
+        ring(360,540,radius,accent,3)
+        if t>0.2:
+            ang=-0.6
+            dot(360+radius*math.cos(ang),540-radius*math.sin(ang),16,accent)
+        text(360,900,'cuatro veces más lejos',32)
+    elif beat=='corta':
+        d.rounded_rectangle((110,520,610,600),20,fill='#1b2742')
+        fill=110+int(220*min(1,t*1.6))
+        d.rounded_rectangle((110,520,fill,600),20,fill=accent)
+        text(220,560,'cuatro años',22,'#10182d')
+        if t>0.55:
+            text(470,560,'corta',28,gold)
+            d.line((400,500,560,640),gold,6)
+        text(360,900,'la intuición se queda corta',30)
+    elif beat=='doble':
+        d.line((360,340,360,860),muted,2)
+        sun(190,560,22)
+        ring(190,560,80,muted)
+        ang=2*math.pi*t
+        dot(190+80*math.cos(ang),560-80*math.sin(ang),12,accent)
+        text(190,760,'camino más largo',22)
+        sun(530,560,22)
+        ring(530,560,80,'#2c3a58')
+        slow=2*math.pi*t*0.28
+        dot(530+80*math.cos(slow),560-80*math.sin(slow),12,teal)
+        text(530,760,'va más despacio',22,teal)
+    elif beat=='juntan':
+        y1=430+t*90
+        y2=700-t*90
+        d.rounded_rectangle((140,y1,420,y1+48),16,fill=accent)
+        d.rounded_rectangle((300,y2,610,y2+48),16,fill=teal)
+        if t>0.72:
+            d.rounded_rectangle((120,530,620,600),18,fill=gold)
+            text(370,565,'las dos, juntas',26,'#10182d')
+        else:
+            text(360,900,'se suman',32)
+    elif beat=='kepler':
+        rows=[('cerca',16,90),('lejos',26,170),('mucho más lejos',40,320)]
+        for i,(label,radius,width) in enumerate(rows):
+            y=400+i*150
+            ring(150,y,radius,accent,3)
+            dot(150,y,8,gold)
+            grown=int(width*min(1,t*1.15))
+            d.rounded_rectangle((230,y-16,230+grown,y+16),10,fill=accent if i<2 else gold)
+            text(150,y+radius+28,label,18)
+        text(360,900,'el tiempo crece más deprisa',28)
+    elif beat=='cuenta':
+        words=['cuatro','cinco','seis','siete','ocho']
+        idx=min(4,int(t*4.99))
+        if idx:
+            text(360,470,words[idx-1],28,muted)
+        text(360,600,words[idx],78,gold if idx==4 else 'white')
+        text(360,900,'se va hasta ocho',30)
+    elif beat=='inviernos':
+        sun(360,470,24)
+        ring(360,470,90,muted)
+        ang=2*math.pi*t
+        dot(360+90*math.cos(ang),470-90*math.sin(ang),12,accent)
+        lit=min(8,int(t*8)+1)
+        for k in range(8):
+            dot(150+k*60,760,16,gold if k<lit else '#2c3a58')
+        text(360,900,'ocho inviernos, una vuelta',28)
+    elif beat=='dibujo':
+        sun(360,560,32)
+        ring(360,560,180,muted)
+        ang=2*math.pi*t
+        x,y=360+180*math.cos(ang),560-180*math.sin(ang)
+        d.line((360,560,x,y),accent,3)
+        dot(x,y,16,accent)
+        mark='ocho años' if t>0.98 else f'{t*8:.2f}'.replace('.',',')+' años'
+        text(360,860,mark,36,gold)
+        text(360,920,'sin escala',20,muted)
+    elif beat=='limpio':
+        sun(360,560,36)
+        ring(360,560,190,'#7d8bb3',3)
+        ang=2*math.pi*t
+        dot(360+190*math.cos(ang),560-190*math.sin(ang),16,accent)
+    elif beat=='respuesta':
+        text(360,430,'cuatro',40,muted)
+        if t>0.3: d.line((250,430,470,430),gold,5)
+        text(360,560,'doce',40,muted)
+        if t>0.5: d.line((270,560,450,560),gold,5)
+        text(360,730,'ocho',92,gold)
+        text(360,900,'ni cuatro, ni doce',28)
+    else:
+        raise ValueError('Etapa animaciones: escena desconocida')
+    return im
+
+def piece(beat,index,pcm,path):
+    count=math.ceil(len(pcm)/2000)+6
+    with tempfile.TemporaryDirectory() as tmp:
+        wav=str(Path(tmp)/'voice.wav')
+        with wave.open(wav,'wb') as w:
+            w.setparams((1,2,24000,0,'NONE',''))
+            w.writeframes(pcm.ljust(count*2000,b'\0'))
+        cmd=['ffmpeg','-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s','720x1280','-r','24',
+             '-i','pipe:0','-i',wav,'-vf','scale=1080:1920','-c:v','libx264','-threads','2',
+             '-preset','veryfast','-pix_fmt','yuv420p','-c:a','aac','-ar','48000','-movflags','+faststart',str(path)]
+        with subprocess.Popen(cmd,stdin=subprocess.PIPE) as proc:
+            for k in range(count):
+                proc.stdin.write(draw_beat(beat,k/(count-1),index).tobytes())
+            proc.stdin.close()
+            if proc.wait(): raise ValueError('Etapa animaciones: error FFmpeg')
+    return count/24
+
+def wrap_line(text,limit=48):
+    rows,cur=[],''
+    for word in text.split():
+        cand=(cur+' '+word).strip()
+        if len(cand)>limit and cur:
+            rows.append(cur)
+            cur=word
+        else:
+            cur=cand
+    if cur: rows.append(cur)
+    if not rows or len(rows)>4: raise ValueError('Etapa subtitulos: frase ilegible')
+    return rows
+
+def montage(title,lines,clips,dest,key):
+    if len(lines)!=len(clips) or len(lines)!=len(BEATS):
+        raise ValueError('Etapa subtitulos: no hay una frase por escena')
+    total=0.0
+    video,texts=[],[]
+    for line,clip in zip(lines,clips):
+        length=round(float(clip['length']),3)
+        if length<=0: raise ValueError('Etapa animaciones: escena sin duración')
+        start=round(total,3)
+        video.append(dict(asset=dict(type='video',src=clip['url'],volume=1),start=start,length=length,fit='contain'))
+        rows=wrap_line(line)
+        for i,row in enumerate(rows):
+            texts.append(dict(
+                asset=dict(type='text',text=row,width=940,height=62,
+                           alignment=dict(horizontal='center',vertical='center'),
+                           font=dict(family='Clear Sans',size=30,color='#ffffff')),
+                start=start,length=length,position='bottom',
+                offset=dict(y=round(0.045+(len(rows)-1-i)*0.05,3))))
+        total+=length
+    shown=json.dumps(texts,ensure_ascii=False)
+    for line in lines:
+        for row in wrap_line(line):
+            if row not in shown: raise ValueError('Etapa subtitulos: falta una frase')
+    title_clip=dict(
+        asset=dict(type='text',text=title,width=960,height=90,
+                   alignment=dict(horizontal='center',vertical='center'),
+                   font=dict(family='Clear Sans',size=34,color='#ffffff')),
+        start=0,length=round(total,3),position='top',offset=dict(y=-0.03))
+    payload=dict(
+        timeline=dict(background='#10182d',tracks=[
+            dict(clips=[title_clip]),dict(clips=texts),dict(clips=video)]),
+        output=dict(format='mp4',resolution='1080',aspectRatio='9:16',fps=24,quality='high'))
+    host=os.getenv('SHOTSTACK_HOST','https://api.shotstack.io/edit/v1').rstrip('/')
+    headers={'x-api-key':key,'Content-Type':'application/json'}
+    created=requests.post(host+'/render',headers=headers,json=payload,timeout=60)
+    if created.status_code not in (200,201):
+        raise ValueError('Etapa montaje: HTTP '+str(created.status_code))
+    rid=(created.json().get('response') or {}).get('id')
+    if not rid: raise ValueError('Etapa montaje: sin id')
+    deadline=time.time()+480
+    status,url='',''
+    while time.time()<deadline:
+        time.sleep(5)
+        got=requests.get(host+'/render/'+rid,headers={'x-api-key':key},timeout=40)
+        if not got.ok: raise ValueError('Etapa montaje: consulta HTTP '+str(got.status_code))
+        body=got.json().get('response') or {}
+        status=body.get('status') or ''
+        if status=='done':
+            url=body.get('url') or ''
+            break
+        if status=='failed':
+            raise ValueError('Etapa montaje: '+str(body.get('error') or 'falló')[:140])
+    else:
+        raise ValueError('Etapa montaje: sigue en '+status)
+    if not url.startswith('https://'): raise ValueError('Etapa montaje: sin archivo')
+    with requests.get(url,timeout=180,stream=True) as dl:
+        if not dl.ok: raise ValueError('Etapa montaje: descarga HTTP '+str(dl.status_code))
+        with open(dest,'wb') as out:
+            for chunk in dl.iter_content(262144):
+                if chunk: out.write(chunk)
+    return rid
