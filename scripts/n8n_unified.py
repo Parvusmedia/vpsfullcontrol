@@ -31,6 +31,21 @@ def _safe_name(name: str) -> str:
     return re.sub(r"[^a-zA-Z0-9._-]+", "_", name).strip("_") or "workflow"
 
 
+def _parse_response_body(raw: str, content_type: str) -> Any:
+    """n8n MCP responde JSON o SSE (event/data). No registra el cuerpo si falla."""
+    if "text/event-stream" in content_type or raw.lstrip().startswith("event:"):
+        data_lines = [line[5:].strip() for line in raw.splitlines() if line.startswith("data:")]
+        if data_lines:
+            try:
+                return json.loads(data_lines[-1])
+            except json.JSONDecodeError:
+                return {"raw": "[unparsed-sse]"}
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return {"raw": "[unparsed]"}
+
+
 class N8NClient:
     def __init__(self, base_url: str, rest_key: str | None, mcp_token: str | None) -> None:
         self.base_url = base_url.rstrip("/")
@@ -59,10 +74,7 @@ class N8NClient:
                 raw = response.read().decode("utf-8")
                 if not raw:
                     return response.status, {}
-                try:
-                    return response.status, json.loads(raw)
-                except json.JSONDecodeError:
-                    return response.status, {"raw": raw}
+                return response.status, _parse_response_body(raw, response.headers.get("Content-Type", ""))
         except urllib.error.HTTPError as exc:
             try:
                 raw = exc.read().decode("utf-8")
@@ -90,7 +102,10 @@ class N8NClient:
             return 0, {"error": "missing_mcp_token"}
         url = f"{self.base_url}/mcp-server/http"
         payload = {"jsonrpc": "2.0", "id": req_id, "method": method, "params": params or {}}
-        headers = {"Authorization": f"Bearer {self.mcp_token}"}
+        headers = {
+            "Authorization": f"Bearer {self.mcp_token}",
+            "Accept": "application/json, text/event-stream",
+        }
         return self._request("POST", url, headers=headers, payload=payload)
 
     def mcp_initialize(self) -> tuple[int, Any]:

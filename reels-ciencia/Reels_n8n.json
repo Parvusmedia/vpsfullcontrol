@@ -1,0 +1,190 @@
+{
+  "name": "Reels científicos | OpenAI",
+  "nodes": [
+    {
+      "name": "Probar",
+      "id": "31d672bb-0518-48aa-931f-e7bca2a26e19",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Cada hora",
+      "id": "d6d4a913-fa5c-4a93-b4d4-4335cf1de63e",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        180
+      ]
+    },
+    {
+      "name": "Config",
+      "id": "0e869d6f-6ae3-44ef-b8a8-aabdb2fdd2f0",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const hoja = '1xHTN5t1WLXPHXV-OoHb7yQFFr2zhrTIJpbUI8TEnaVc';\nconst servidor = ''; // HTTPS del subdominio, sin barra final. Bloqueado: no hay subdominio asignado.\nconst lote = 1; // Máximo de nuevas creaciones por ejecución, entre 1 y 20\nreturn [{json:{base:'https://sheets.googleapis.com/v4/spreadsheets/'+hoja+'/values/',servidor,lote}}];"
+      },
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "name": "Leer cola",
+      "id": "d89b3d4b-6658-4278-a21a-27c8620c4a25",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ $json.base + \"Cola!A:H\" }}",
+        "method": "GET",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "position": [
+        510,
+        0
+      ]
+    },
+    {
+      "name": "Sincronizar reels",
+      "id": "1f56a9da-d51a-489a-a212-1c0fa9d8b852",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ $('Config').first().json.servidor + '/sync' }}",
+        "method": "POST",
+        "authentication": "genericCredentialType",
+        "options": {
+          "timeout": 60000
+        },
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {rows:$json.values, limit:$('Config').first().json.lote} }}"
+      },
+      "position": [
+        760,
+        0
+      ]
+    },
+    {
+      "name": "Actualizar resultados",
+      "id": "8e18f884-6fca-4a45-b93b-64a57ea155cb",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ $('Config').first().json.base + 'Resultados!A1?valueInputOption=RAW' }}",
+        "method": "PUT",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {
+          "timeout": 60000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {values:$json.values} }}"
+      },
+      "position": [
+        1010,
+        0
+      ]
+    },
+    {
+      "name": "Inicio",
+      "id": "ebd01fb0-c3d2-40b7-b006-c83da8f78d2d",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "## Reels científicos · ES\nConfigura la hoja y el servidor en Config. Conecta Sheets en ambos extremos y Header Auth en Sincronizar reels. OpenAI se configura en el VPS. Cada ejecución encola trabajos y refresca Resultados. Consulta INICIO.md.",
+        "width": 700,
+        "height": 155
+      },
+      "position": [
+        260,
+        -220
+      ]
+    }
+  ],
+  "connections": {
+    "Probar": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cada hora": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Leer cola",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer cola": {
+      "main": [
+        [
+          {
+            "node": "Sincronizar reels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sincronizar reels": {
+      "main": [
+        [
+          {
+            "node": "Actualizar resultados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "timezone": "Europe/Madrid",
+    "executionOrder": "v1"
+  }
+}

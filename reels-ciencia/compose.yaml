@@ -1,0 +1,11 @@
+services:
+  reels:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:8765:8080"
+    volumes:
+      - reels_data:/app/data
+volumes:
+  reels_data:
