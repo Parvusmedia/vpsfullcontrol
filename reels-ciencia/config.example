@@ -1,0 +1,21 @@
+OPENAI_API_KEY=
+SYNC_TOKEN=
+PUBLIC_URL=https://reels.pmediaplus.com
+# Documentación (dic 2026): gpt-6-luna en POST /v1/responses.
+# La voz de los reels va por POST /v1/audio/speech con gpt-4o-mini-tts e instrucciones de estilo.
+# No hay ElevenLabs en este entorno. marin es la voz recomendada de ese modelo.
+TEXT_MODEL=gpt-6-luna
+TTS_MODEL=gpt-4o-mini-tts
+TTS_VOICE=marin
+# Montaje automático en el servicio: POST /edit/v1/render. La clave vive en la
+# variable de n8n shotstack_production y llega como expresión, no como valor.
+SHOTSTACK_API_KEY=
+SHOTSTACK_HOST=https://api.shotstack.io/edit/v1
+PUBLISH=no
+GRAPH_VERSION=v24.0
+IG_ASTRO_ID=
+IG_ASTRO_TOKEN=
+IG_FISICA_ID=
+IG_FISICA_TOKEN=
+IG_MATES_ID=
+IG_MATES_TOKEN=

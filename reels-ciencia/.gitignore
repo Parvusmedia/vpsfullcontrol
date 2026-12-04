@@ -1,0 +1,8 @@
+.env
+data/
+openai.key
+shotstack.key
+*.mp4
+*.db
+*.sqlite
+*.sqlite3
